@@ -154,6 +154,32 @@ html{color-scheme:dark}
 .cc:hover{transform:translateY(-2px)}.cc small{opacity:.6;margin-inline-start:4px}
 .cc.on{background:linear-gradient(135deg,var(--a1),var(--a2));color:#06061a;border-color:transparent;font-weight:600}
 @media(max-width:560px){.two{grid-template-columns:1fr}}
+
+/* ===== v4: To-Do lists ===== */
+#mseg{justify-self:start}#mseg button{padding:6px 16px}
+.tinrow{display:flex;gap:8px}.tinrow .btn{padding:6px 20px;font-size:22px;line-height:1}
+#tdraft{display:grid;gap:6px;margin-top:10px;max-height:260px;overflow-y:auto;scrollbar-width:thin}
+.dt,.tk{display:flex;align-items:flex-start;gap:10px;padding:7px 10px;border-radius:12px;background:rgba(0,0,0,.2);cursor:pointer;transition:background .2s}
+.dt:hover,.tk:hover{background:rgba(124,108,255,.18)}
+.dt.fresh{animation:in .3s both}
+.dt b{margin-inline-start:auto;color:var(--mu);cursor:pointer;padding:0 6px;transition:.2s}.dt b:hover{color:var(--rd);transform:scale(1.25)}
+.ck{flex:none;width:20px;height:20px;margin-top:3px;border-radius:7px;border:2px solid var(--a1);display:grid;place-items:center;transition:background .25s,border-color .25s}
+.ck::after{content:"";width:5px;height:10px;margin-top:-2px;border:solid #06061a;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) scale(0);transition:transform .3s cubic-bezier(.2,1.7,.4,1)}
+.done .ck{background:linear-gradient(135deg,var(--a1),var(--a2));border-color:transparent}
+.done .ck::after{transform:rotate(45deg) scale(1)}
+.tt{flex:1;line-height:1.7;word-break:break-word;font-size:15px;transition:color .25s}
+.done .tt{color:var(--mu);text-decoration:line-through;text-decoration-color:var(--a2)}
+.tk.pop .ck{animation:tick .45s}
+@keyframes tick{40%{transform:scale(1.4)}}
+.tks{display:grid;gap:6px}
+.prow{display:flex;align-items:center;gap:10px}.pc{font-size:12px;color:var(--mu);direction:ltr}
+.prog{flex:1;height:7px;border-radius:7px;background:rgba(255,255,255,.1);overflow:hidden}
+.prog i{display:block;height:100%;width:0;border-radius:7px;background:linear-gradient(90deg,var(--a1),var(--a2));transition:width .6s cubic-bezier(.2,.9,.3,1.1)}
+.note.alldone{border-color:rgba(74,222,128,.55);box-shadow:0 0 0 1px rgba(74,222,128,.2),0 10px 30px rgba(74,222,128,.12)}
+.note.alldone .prog i{background:linear-gradient(90deg,#4ade80,var(--a2))}
+.tinp{padding:8px 12px;font-size:14px;border-radius:12px;background:rgba(0,0,0,.2)}
+.cf{position:fixed;width:8px;height:12px;border-radius:2px;pointer-events:none;z-index:70;animation:cf 1s cubic-bezier(.2,.8,.3,1) forwards}
+@keyframes cf{to{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:0}}
 </style>
 </head>
 <body>
@@ -214,9 +240,14 @@ service cloud.firestore {
   </header>
   <main>
     <div id="comp" class="glass">
+      <div class="seg" id="mseg"><button data-md="note" class="on" type="button">📝 ملاحظة</button><button data-md="todo" type="button">✅ قايمة مهام</button></div>
       <div class="two"><input id="ttl" placeholder="عنوان (اختياري) — مثال: برمجة اليوم">
         <input id="cat" list="catList" placeholder="📁 التصنيف: محاسبة، coding، قرآن…" autocomplete="off"><datalist id="catList"></datalist></div>
       <textarea id="txt" placeholder="اكتب ملاحظتك… ألصق رابط، أو صورة/screenshot (Ctrl+V)، أو اسحبها هنا. استخدم #وسم لتنظيم ملاحظاتك."></textarea>
+      <div id="todoBox" class="hide">
+        <div class="tinrow"><input id="tin" placeholder="✍️ اكتب مهمة واضغط Enter… (أو الصق قايمة بأسطر وتتحول لمهام)" maxlength="300" autocomplete="off"><button class="btn" id="tadd" type="button" title="أضف المهمة">＋</button></div>
+        <div id="tdraft"></div>
+      </div>
       <div id="pend"></div>
       <div class="row">
         <button class="btn ghost" id="pick" type="button">🖼 صورة</button>
@@ -247,6 +278,7 @@ const MAX_IMG = 880000;           // أقصى حجم صور في الملاحظ�
 const URL_RE = /https?:\/\/[^\s<>"']+/g;
 const YT_RE = /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([\w-]{11})/;
 const shown = new Set(); let col, unsub, notes = [], imgs = [], editId = null, tagF = '', catF = '', query = '', tTimer, catOpen = false, catQ = '', catAct = 0, catItems = [], catData = {ck:[],cs:{},total:0};
+let mode = 'note', tItems = [], justTick = null, focusTodo = null; const tPct = new Map();
 
 const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const attr = s => esc(s).replace(/"/g,'&quot;');
@@ -343,6 +375,7 @@ async function shrink(file, budget){
   return null;
 }
 async function addFiles(files){
+  if(mode==='todo'){ toast('الصور للملاحظات بس — بدّل لوضع الملاحظة 🖼'); return; }
   for(const f of files){
     if(f.type.startsWith('video/')){ toast('الفيديو الملف ما بيتخزن هنا — حط رابطه (يوتيوب أو غيره) في الملاحظة'); continue; }
     if(!f.type.startsWith('image/')) continue;
@@ -364,6 +397,7 @@ document.addEventListener('paste', e => {
   const fs = [...(e.clipboardData?.files||[])];
   if(fs.length){ e.preventDefault(); return addFiles(fs); }
   const t = e.clipboardData?.getData('text');
+  if(t && mode==='todo' && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)){ e.preventDefault(); return addLines(t); }
   if(t && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)){ $('#txt').value += (($('#txt').value?'\n':'')+t); $('#txt').focus(); fit(); }
 });
 const comp = $('#comp');
@@ -375,9 +409,10 @@ addEventListener('drop', e => { e.preventDefault(); comp.classList.remove('drag'
 const TS = () => firebase.firestore.FieldValue.serverTimestamp();
 const fit = () => { const t=$('#txt'), m=innerHeight*.7; t.style.height='auto'; t.style.height=Math.min(t.scrollHeight+2,m)+'px'; t.style.overflowY = t.scrollHeight>m ? 'auto' : 'hidden'; };
 $('#txt').addEventListener('input', fit);
-function reset(){ editId=null; imgs=[]; $('#ttl').value=''; $('#cat').value=''; $('#txt').value=''; fit(); renderPend(); $('#save').textContent='حفظ'; $('#cancel').classList.add('hide'); }
+function reset(){ const was=editId; editId=null; imgs=[]; tItems=[]; $('#ttl').value=''; $('#cat').value=''; $('#txt').value=''; $('#tin').value=''; fit(); renderPend(); $('#save').textContent='حفظ'; $('#cancel').classList.add('hide'); $('#mseg').classList.remove('hide'); if(was) setMode('note'); else renderDraft(); }
 $('#cancel').onclick = reset;
 async function save(){
+  if(mode==='todo') return saveTodo();
   const title=$('#ttl').value.trim(), text=$('#txt').value.trim();
   if(!title && !text && !imgs.length) return toast('اكتب حاجة أو الصق صورة الأول');
   if(text.length + title.length + imgs.reduce((a,b)=>a+b.length,0) > 950000) return toast('الملاحظة كبيرة — قسّمها لاتنين');
@@ -391,6 +426,91 @@ async function save(){
 }
 $('#save').onclick = save;
 $('#txt').addEventListener('keydown', e => { if(e.key==='Enter' && (e.ctrlKey||e.metaKey)) save(); });
+
+/* ---------- قوائم المهام (To-Do) ---------- */
+function setMode(m, f){
+  mode = m; const td = m==='todo';
+  document.querySelectorAll('#mseg button').forEach(b => b.classList.toggle('on', b.dataset.md===m));
+  ['#txt','#pick','#pend'].forEach(x => $(x).classList.toggle('hide', td));
+  $('#todoBox').classList.toggle('hide', !td);
+  $('#hint').textContent = td ? 'Enter لإضافة مهمة • Ctrl+Enter للحفظ' : 'Ctrl+V للصق • Ctrl+Enter للحفظ';
+  $('#ttl').placeholder = td ? 'اسم القايمة (اختياري) — مثال: مشتريات الأسبوع' : 'عنوان (اختياري) — مثال: برمجة اليوم';
+  if(td) renderDraft(); else fit();
+  if(f) (td ? $('#tin') : $('#txt')).focus();
+}
+$('#mseg').onclick = e => { const m = e.target.dataset.md; if(m && m!==mode) setMode(m, true); };
+function renderDraft(fresh){
+  const L = $('#tdraft');
+  L.innerHTML = tItems.length
+    ? tItems.map((x,i)=>`<div class="dt${x.d?' done':''}${i===fresh?' fresh':''}"><span class="ck" data-dk="${i}"></span><span class="tt" data-dk="${i}">${esc(x.t)}</span><b data-dx="${i}" title="شيل المهمة">×</b></div>`).join('')
+    : `<div class="nocat">لسه ما أضفتش مهام — اكتب أول مهمة فوق ✍️</div>`;
+  if(fresh!=null) L.scrollTop = L.scrollHeight;
+}
+function addDraft(){
+  const v = $('#tin').value.trim(); if(!v) return false;
+  tItems.push({t:v, d:false}); $('#tin').value=''; renderDraft(tItems.length-1); return true;
+}
+function addLines(t){
+  t.split(/\r?\n/).map(s=>s.replace(/^\s*(?:[-*•]|\d+[.)])\s+/,'').trim()).filter(Boolean).forEach(s=>tItems.push({t:s.slice(0,300), d:false}));
+  renderDraft(tItems.length-1);
+}
+$('#tdraft').onclick = e => {
+  const k = e.target.dataset.dk, x = e.target.dataset.dx;
+  if(k!=null){ tItems[+k].d = !tItems[+k].d; renderDraft(); }
+  else if(x!=null){ tItems.splice(+x,1); renderDraft(); }
+};
+$('#tadd').onclick = () => { addDraft(); $('#tin').focus(); };
+$('#tin').addEventListener('keydown', e => {
+  if(e.isComposing || e.key!=='Enter') return;
+  e.preventDefault(); if(e.ctrlKey||e.metaKey) save(); else addDraft();
+});
+$('#tin').addEventListener('paste', e => {
+  const t = e.clipboardData?.getData('text') || '';
+  if(/\r?\n/.test(t.trim())){ e.preventDefault(); addLines(t); }
+});
+async function saveTodo(){
+  addDraft();
+  const title = $('#ttl').value.trim();
+  if(!title && !tItems.length) return toast('اكتب اسم للقايمة أو مهمة واحدة على الأقل ✍️');
+  const btn = $('#save'); btn.disabled = true;
+  try{
+    const data = {type:'todo', title, text:'', category:$('#cat').value.trim(), images:[], items:tItems.map(x=>({t:x.t, d:!!x.d})), updatedAt:TS()};
+    const p = editId ? col.doc(editId).update(data) : col.add({...data, createdAt:TS()});
+    reset(); toast('اتحفظت ✓'); await p;
+  }catch(e){ toast('ما اتحفظت: '+e.code); }
+  btn.disabled = false;
+}
+function todoHtml(n){
+  const it = n.items||[], dn = it.filter(x=>x.d).length, p = it.length ? Math.round(dn/it.length*100) : 0, from = tPct.has(n.id) ? tPct.get(n.id) : 0;
+  tPct.set(n.id, p);
+  const rows = it.map((x,i)=>`<div class="tk${x.d?' done':''}${justTick&&justTick.id===n.id&&justTick.i===i?' pop':''}" data-k="${i}"><span class="ck"></span><span class="tt">${rich(x.t)}</span></div>`).join('');
+  return `<div class="prow"><div class="prog"><i style="width:${from}%" data-p="${p}"></i></div><span class="pc">${dn}/${it.length}</span></div>`
+    + (rows ? `<div class="tks">${rows}</div>` : `<div class="nocat">القايمة فاضية — أضف أول مهمة تحت 👇</div>`)
+    + `<input class="tinp" placeholder="＋ أضف مهمة…" maxlength="300" autocomplete="off">`;
+}
+function confetti(el){
+  if(matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const r = el.getBoundingClientRect(), cx = r.left + r.width/2, cy = r.top + Math.min(r.height/2, 160), cols = ['#7c6cff','#22d3ee','#4ade80','#ffd166','#ff5d73'];
+  for(let i=0;i<26;i++){
+    const s = document.createElement('i'), a = Math.random()*6.283, d = 70 + Math.random()*130; s.className = 'cf';
+    s.style.cssText = `left:${cx}px;top:${cy}px;background:${cols[i%5]};--x:${Math.cos(a)*d}px;--y:${Math.sin(a)*d+60}px;--r:${Math.random()*720-360}deg`;
+    document.body.appendChild(s); setTimeout(()=>s.remove(), 1100);
+  }
+}
+function toggleTask(n, i, card){
+  const old = n.items||[], items = old.map((x,j)=> j===i ? {...x, d:!x.d} : x);
+  const wasAll = old.length && old.every(x=>x.d), isAll = items.every(x=>x.d);
+  justTick = {id:n.id, i};
+  if(!wasAll && isAll){ confetti(card); toast('خلّصت كل المهام 🎉 برافو عليك!'); }
+  col.doc(n.id).update({items}).catch(err => { justTick = null; toast('ما اتحدّثت المهمة: '+err.code); });
+}
+$('#grid').addEventListener('keydown', e => {
+  if(e.key!=='Enter' || e.isComposing || !e.target.classList.contains('tinp')) return;
+  const v = e.target.value.trim(); if(!v) return;
+  const note = e.target.closest('.note'), n = notes.find(x=>x.id===note.dataset.id); if(!n) return;
+  focusTodo = n.id; e.target.value = '';
+  col.doc(n.id).update({items:[...(n.items||[]), {t:v, d:false}]}).catch(err => toast('ما اتضافت المهمة: '+err.code));
+});
 
 /* ---------- العرض ---------- */
 const withTags = s => esc(s).replace(/(^|\s)#([\p{L}\p{N}_]+)/gu,'$1<button class="tag" data-tag="$2">#$2</button>');
@@ -408,7 +528,7 @@ function embeds(t){
     return `<a class="lk" href="${attr(u)}" target="_blank" rel="noopener"><img src="https://www.google.com/s2/favicons?domain=${attr(h)}&sz=64" alt="">${esc(h)}</a>`;
   }).join('');
 }
-const tagsOf = n => [...new Set([...(n.text||'').matchAll(/(?:^|\s)#([\p{L}\p{N}_]+)/gu)].map(m=>m[1]))];
+const tagsOf = n => [...new Set([...((n.text||'')+' '+(n.items||[]).map(x=>x.t).join(' ')).matchAll(/(?:^|\s)#([\p{L}\p{N}_]+)/gu)].map(m=>m[1]))];
 /* ---------- فلتر التاريخ ---------- */
 const F = {m:'all', a:'', b:''};
 const iso = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -437,7 +557,7 @@ $('#seg').onclick = e => {
 $('#fin').oninput = e => { F[e.target.id==='fb'?'b':'a'] = e.target.value; shown.clear(); render(); };
 
 /* ---------- التصنيفات: قايمة منسدلة (بحث + سكرول) وبتتفلتر مع الفترة ---------- */
-const pass = (n,q) => (!tagF || tagsOf(n).includes(tagF)) && (!q || ((n.title||'')+' '+(n.text||'')).toLowerCase().includes(q)) && inRange(n);
+const pass = (n,q) => (!tagF || tagsOf(n).includes(tagF)) && (!q || ((n.title||'')+' '+(n.text||'')+' '+(n.items||[]).map(x=>x.t).join(' ')).toLowerCase().includes(q)) && inRange(n);
 function renderCats(pool){
   const cs = {}; pool.forEach(n => { if(n.category) cs[n.category]=(cs[n.category]||0)+1; });
   if(catF && !(catF in cs)) cs[catF]=0;               // التصنيف المختار يفضل ظاهر عشان تقدر تلغيه
@@ -470,6 +590,8 @@ function setCat(open){
 function pickCat(c){ catF = c; setCat(false); shown.clear(); render(); }
 
 function render(){
+  const act = document.activeElement, focusId = (act&&act.classList&&act.classList.contains('tinp')) ? act.closest('.note').dataset.id : null, keep = {};
+  document.querySelectorAll('#grid .tinp').forEach(i => { if(i.value) keep[i.closest('.note').dataset.id] = i.value; });
   const all = [...new Set(notes.flatMap(tagsOf))];
   $('#tags').innerHTML = all.map(t=>`<button class="tag ${t===tagF?'on':''}" data-tag="${attr(t)}">#${esc(t)}</button>`).join('');
   const q = query.toLowerCase();
@@ -478,20 +600,28 @@ function render(){
   const allCats = [...new Set(notes.map(n=>n.category).filter(Boolean))];
   $('#catList').innerHTML = allCats.map(c=>`<option value="${attr(c)}">`).join('');
   const list = pool.filter(n => !catF || n.category===catF);
-  $('#cnt').textContent = list.length + ' ملاحظة';
+  const nt = list.filter(n=>n.type==='todo').length, parts = [];
+  if(list.length-nt || !nt) parts.push((list.length-nt)+' ملاحظة'); if(nt) parts.push(nt+' قايمة مهام');
+  $('#cnt').textContent = parts.join(' • ');
   let k = 0;
   $('#grid').innerHTML = list.length ? list.map(n=>{
     const d = n.createdAt?.toDate?.();
     const fresh = !shown.has(n.id); shown.add(n.id);
-    return `<article class="note glass${fresh?' new':''}" data-id="${n.id}" ${fresh?`style="animation-delay:${Math.min(k++,12)*45}ms"`:''}>
+    const isT = n.type==='todo', dn = isT ? (n.items||[]).filter(x=>x.d).length : 0, all = isT && (n.items||[]).length && dn===n.items.length;
+    return `<article class="note glass${fresh?' new':''}${isT?' todo':''}${all?' alldone':''}" data-id="${n.id}" ${fresh?`style="animation-delay:${Math.min(k++,12)*45}ms"`:''}>
       ${n.category?`<span class="catb" data-cat="${attr(n.category)}">📁 ${esc(n.category)}</span>`:''}
-      ${n.title?`<h3>${esc(n.title)}</h3>`:''}
+      ${isT?`<h3>✅ ${esc(n.title||'قايمة مهام')}</h3>`:n.title?`<h3>${esc(n.title)}</h3>`:''}
+       ${isT?todoHtml(n):''}
       ${n.text?`<div class="txt">${rich(n.text)}</div>`:''}
       ${embeds(n.text||'')}
       ${(n.images||[]).length?`<div class="imgs">${n.images.map((s,i)=>`<img loading="lazy" src="${s}" data-i="${i}">`).join('')}</div>`:''}
       <div class="meta"><span>${d?d.toLocaleString('ar-u-nu-latn',{dateStyle:'medium',timeStyle:'short'}):'جاري الحفظ…'}</span>
-      <span><button data-act="edit" title="تعديل">✏️</button><button data-act="del" title="حذف">🗑</button></span></div></article>`;
+      <span>${dn?'<button data-act="clr" title="امسح المنجز">🧹</button>':''}<button data-act="edit" title="تعديل">✏️</button><button data-act="del" title="حذف">🗑</button></span></div></article>`;
   }).join('') : `<div class="empty">${notes.length?'ما في نتائج للفلتر ده':'ما في ملاحظات لسه — ابدأ بأول واحدة فوق ✨'}</div>`;
+  for(const id in keep){ const el = document.querySelector(`.note[data-id="${id}"] .tinp`); if(el) el.value = keep[id]; }
+  const fid = focusTodo || focusId; focusTodo = null; justTick = null;
+  if(fid){ const el = document.querySelector(`.note[data-id="${fid}"] .tinp`); if(el) el.focus({preventScroll:true}); }
+  requestAnimationFrame(()=>requestAnimationFrame(()=>document.querySelectorAll('#grid .prog i[data-p]').forEach(i=>{ i.style.width = i.dataset.p+'%'; })));
 }
 $('#q').oninput = e => { query = e.target.value.trim(); render(); };
 document.addEventListener('click', e => {
@@ -501,12 +631,22 @@ document.addEventListener('click', e => {
 $('#grid').addEventListener('click', e => {
   const note = e.target.closest('.note'); if(!note) return;
   const n = notes.find(x=>x.id===note.dataset.id), el = e.target;
+  if(!n) return;
+  const tk = el.closest('.tk');
+  if(tk && !el.closest('a,[data-tag]')) return toggleTask(n, +tk.dataset.k, note);
+  if(el.dataset.act==='clr'){ col.doc(n.id).update({items:(n.items||[]).filter(x=>!x.d)}).catch(err=>toast('ما اتمسحت: '+err.code)); return toast('اتمسحت المهام المنجزة 🧹'); }
   if(el.dataset.cat!=null){ catF=el.dataset.cat; shown.clear(); return render(); }
   if(el.dataset.i!=null){ $('#lb img').src = n.images[+el.dataset.i]; $('#lb').classList.remove('hide'); }
   const yt = el.closest('.yt');
   if(yt) yt.innerHTML = `<iframe src="https://www.youtube.com/embed/${yt.dataset.yt}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
-  if(el.dataset.act==='del' && confirm('تحذف الملاحظة دي؟')){ note.classList.add('out'); setTimeout(()=>col.doc(n.id).delete().catch(err=>{ note.classList.remove('out'); toast('ما اتحذفت: '+err.code); }),260); }
+  if(el.dataset.act==='del' && confirm(n.type==='todo' ? 'تحذف قايمة المهام دي؟' : 'تحذف الملاحظة دي؟')){ note.classList.add('out'); setTimeout(()=>col.doc(n.id).delete().catch(err=>{ note.classList.remove('out'); toast('ما اتحذفت: '+err.code); }),260); }
+  if(el.dataset.act==='edit' && n.type==='todo'){
+    editId=n.id; imgs=[]; $('#ttl').value=n.title||''; $('#cat').value=n.category||''; tItems=(n.items||[]).map(x=>({t:x.t, d:!!x.d}));
+    setMode('todo'); renderPend(); $('#mseg').classList.add('hide'); $('#save').textContent='تحديث'; $('#cancel').classList.remove('hide');
+    scrollTo({top:0,behavior:'smooth'}); $('#tin').focus(); return;
+  }
   if(el.dataset.act==='edit'){
+    tItems=[]; setMode('note'); $('#mseg').classList.add('hide');
     editId=n.id; imgs=[...(n.images||[])]; $('#ttl').value=n.title||''; $('#txt').value=n.text||'';
     $('#cat').value=n.category||''; fit(); renderPend(); $('#save').textContent='تحديث'; $('#cancel').classList.remove('hide');
     scrollTo({top:0,behavior:'smooth'}); $('#txt').focus();
